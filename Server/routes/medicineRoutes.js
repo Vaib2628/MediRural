@@ -1,55 +1,93 @@
-const express = require('express');
-const router = express.Router();
-const { body } = require('express-validator');
-const createError = require('http-errors');
-const Medicine = require('../models/MedicineModel');
-const asyncHandler = require('../utility/asyncHandler');
+const router = require('express').Router();
 const validate = require('../middlewares/validate');
-const MESSAGES = require('../utility/constants');
+const medicineValidator = require('../validators/medicine');
+const asyncHandler = require('../utility/asyncHandler');
+const auth = require('../middlewares/auth');
 const upload = require('../middlewares/upload');
 
-const medicineValidators = [
-  body('name').notEmpty().withMessage('Name is required'),
-  body('price').isFloat({ gt: 0 }).withMessage('Price must be a positive number'),
-  body('stock').isInt({ min: 0 }).withMessage('Stock must be a non-negative integer'),
-];
+router.get(
+  '/categories',
+  asyncHandler(async (req, res) => {
+    const data = await require('../controllers/medicines/getCategories')();
+    return res.success({ data });
+  })
+);
 
-router.get('/', asyncHandler(async (req, res) => {
-  const medicines = await Medicine.find({});
-  res.success({ medicines });
-}));
+router.get(
+  '/',
+  asyncHandler(async (req, res) => {
+    const { search, category } = req.query;
+    const data = await require('../controllers/medicines/getMedicines')({ search, category });
+    return res.success({ data });
+  })
+);
 
-router.get('/:id', asyncHandler(async (req, res) => {
-  const medicine = await Medicine.findById(req.params.id);
-  if (!medicine) throw createError(404, MESSAGES.MEDICINE_NOT_FOUND);
-  res.success({ medicine });
-}));
+router.get(
+  '/:id',
+  asyncHandler(async (req, res) => {
+    const data = await require('../controllers/medicines/getMedicineById')(req.params.id);
+    return res.success({ data });
+  })
+);
 
-router.post('/', upload.single('image'), validate(medicineValidators), asyncHandler(async (req, res) => {
-  if (req.user.role !== 'admin') throw createError(403, MESSAGES.FORBIDDEN);
+router.patch(
+  '/:id',
+  asyncHandler(async (req, res) => {
+    const { stock } = req.body;
+    const data = await require('../controllers/medicines/updateStock')({
+      id: req.params.id,
+      stock,
+    });
+    return res.success({ data });
+  })
+);
 
-  const medicineData = req.body.medicine ? JSON.parse(req.body.medicine) : req.body;
-  if (req.file) medicineData.imageUrl = req.file.path;
+router.post(
+  '/',
+  auth,
+  upload.single('image'),
+  validate(medicineValidator.medicineValidation),
+  asyncHandler(async (req, res) => {
+    const medicineData = req.body.medicine ? JSON.parse(req.body.medicine) : req.body;
+    if (req.file) {
+      medicineData.imageUrl = req.file.path;
+    }
+    const data = await require('../controllers/medicines/createMedicine')({
+      role: req.user.role,
+      medicineData,
+    });
+    return res.success({ data, message: 'Medicine added successfully' }, 201);
+  })
+);
 
-  const medicine = await Medicine.create(medicineData);
-  res.success({ message: 'Medicine added successfully', medicine }, 201);
-}));
+router.put(
+  '/:id',
+  auth,
+  upload.single('image'),
+  asyncHandler(async (req, res) => {
+    const updateData = req.body.medicine ? JSON.parse(req.body.medicine) : req.body;
+    if (req.file) {
+      updateData.imageUrl = req.file.path;
+    }
+    const data = await require('../controllers/medicines/updateMedicine')({
+      role: req.user.role,
+      id: req.params.id,
+      updateData,
+    });
+    return res.success({ data, message: 'Medicine updated successfully' });
+  })
+);
 
-router.put('/:id', upload.single('image'), asyncHandler(async (req, res) => {
-  if (req.user.role !== 'admin') throw createError(403, MESSAGES.FORBIDDEN);
-
-  const updateData = req.body.medicine ? JSON.parse(req.body.medicine) : req.body;
-  if (req.file) updateData.imageUrl = req.file.path;
-
-  const medicine = await Medicine.findByIdAndUpdate(req.params.id, updateData, { new: true });
-  res.success({ message: 'Medicine updated successfully', medicine });
-}));
-
-router.delete('/:id', asyncHandler(async (req, res) => {
-  if (req.user.role !== 'admin') throw createError(403, MESSAGES.FORBIDDEN);
-
-  await Medicine.findByIdAndDelete(req.params.id);
-  res.success({ message: 'Medicine deleted successfully' });
-}));
+router.delete(
+  '/:id',
+  auth,
+  asyncHandler(async (req, res) => {
+    const data = await require('../controllers/medicines/deleteMedicine')({
+      role: req.user.role,
+      id: req.params.id,
+    });
+    return res.success({ data, message: 'Medicine deleted successfully' });
+  })
+);
 
 module.exports = router;
