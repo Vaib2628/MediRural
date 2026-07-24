@@ -1,10 +1,11 @@
 const express = require('express');
 const router = express.Router();
 const { body } = require('express-validator');
+const createError = require('http-errors');
 const Medicine = require('../models/MedicineModel');
 const asyncHandler = require('../utility/asyncHandler');
-const ExpressError = require('../utility/ExpressError');
 const validate = require('../middlewares/validate');
+const MESSAGES = require('../utility/constants');
 const upload = require('../middlewares/upload');
 
 const medicineValidators = [
@@ -15,52 +16,40 @@ const medicineValidators = [
 
 router.get('/', asyncHandler(async (req, res) => {
   const medicines = await Medicine.find({});
-  res.json({ success: true, medicines });
+  res.success({ medicines });
 }));
 
 router.get('/:id', asyncHandler(async (req, res) => {
   const medicine = await Medicine.findById(req.params.id);
-  if (!medicine) throw new ExpressError(404, 'Medicine not found');
-  res.json({ success: true, medicine });
+  if (!medicine) throw createError(404, MESSAGES.MEDICINE_NOT_FOUND);
+  res.success({ medicine });
 }));
 
-router.post('/', upload.single('image'), medicineValidators, validate, asyncHandler(async (req, res) => {
-  if (req.user.role !== 'admin') {
-    throw new ExpressError(403, 'Forbidden');
-  }
+router.post('/', upload.single('image'), validate(medicineValidators), asyncHandler(async (req, res) => {
+  if (req.user.role !== 'admin') throw createError(403, MESSAGES.FORBIDDEN);
 
-  const medicineData = req.body.medicine
-    ? JSON.parse(req.body.medicine)
-    : req.body;
-
+  const medicineData = req.body.medicine ? JSON.parse(req.body.medicine) : req.body;
   if (req.file) medicineData.imageUrl = req.file.path;
 
   const medicine = await Medicine.create(medicineData);
-  res.status(201).json({ success: true, message: 'Medicine added successfully', medicine });
+  res.success({ message: 'Medicine added successfully', medicine }, 201);
 }));
 
 router.put('/:id', upload.single('image'), asyncHandler(async (req, res) => {
-  if (req.user.role !== 'admin') {
-    throw new ExpressError(403, 'Forbidden');
-  }
+  if (req.user.role !== 'admin') throw createError(403, MESSAGES.FORBIDDEN);
 
-  const updateData = req.body.medicine
-    ? JSON.parse(req.body.medicine)
-    : req.body;
-
+  const updateData = req.body.medicine ? JSON.parse(req.body.medicine) : req.body;
   if (req.file) updateData.imageUrl = req.file.path;
 
   const medicine = await Medicine.findByIdAndUpdate(req.params.id, updateData, { new: true });
-  res.json({ success: true, message: 'Medicine updated successfully', medicine });
+  res.success({ message: 'Medicine updated successfully', medicine });
 }));
 
 router.delete('/:id', asyncHandler(async (req, res) => {
-  if (req.user.role !== 'admin') {
-    throw new ExpressError(403, 'Forbidden');
-  }
+  if (req.user.role !== 'admin') throw createError(403, MESSAGES.FORBIDDEN);
 
   await Medicine.findByIdAndDelete(req.params.id);
-  res.json({ success: true, message: 'Medicine deleted successfully' });
+  res.success({ message: 'Medicine deleted successfully' });
 }));
 
 module.exports = router;
