@@ -9,7 +9,7 @@ router.get(
   auth,
   asyncHandler(async (req, res) => {
     const data = await require('../controllers/orders/getOrders')();
-    return res.success({ data });
+    return res.success(data);
   })
 );
 
@@ -18,7 +18,7 @@ router.get(
   auth,
   asyncHandler(async (req, res) => {
     const data = await require('../controllers/orders/getUserOrders')(req.user.id);
-    return res.success({ data });
+    return res.success(data);
   })
 );
 
@@ -27,7 +27,7 @@ router.get(
   auth,
   asyncHandler(async (req, res) => {
     const data = await require('../controllers/orders/getUserSubscriptions')(req.user.id);
-    return res.success({ data });
+    return res.success(data);
   })
 );
 
@@ -39,7 +39,7 @@ router.get(
       userId: req.user.id,
       userRole: req.user.role,
     });
-    return res.success({ data });
+    return res.success(data);
   })
 );
 
@@ -53,7 +53,7 @@ router.get(
       userRole: req.user.role,
       period,
     });
-    return res.success({ data });
+    return res.success(data);
   })
 );
 
@@ -65,7 +65,7 @@ router.get(
       userId: req.user.id,
       userRole: req.user.role,
     });
-    return res.success({ data });
+    return res.success(data);
   })
 );
 
@@ -78,7 +78,7 @@ router.post(
       orderData: req.body,
       userId: req.user.id,
     });
-    return res.success({ data, message: 'Order created successfully' }, 201);
+    return res.success({ ...data, message: 'Order created successfully' }, 201);
   })
 );
 
@@ -92,7 +92,7 @@ router.put(
       userRole: req.user.role,
       updateData: req.body,
     });
-    return res.success({ data, message: 'Order updated successfully' });
+    return res.success({ ...data, message: 'Order updated successfully' });
   })
 );
 
@@ -101,7 +101,7 @@ router.delete(
   auth,
   asyncHandler(async (req, res) => {
     const data = await require('../controllers/orders/deleteOrder')(req.params.id);
-    return res.success({ data, message: 'Order deleted successfully' });
+    return res.success({ ...data, message: 'Order deleted successfully' });
   })
 );
 

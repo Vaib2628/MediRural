@@ -9,7 +9,7 @@ router.get(
   '/categories',
   asyncHandler(async (req, res) => {
     const data = await require('../controllers/medicines/getCategories')();
-    return res.success({ data });
+    return res.success(data);
   })
 );
 
@@ -18,7 +18,7 @@ router.get(
   asyncHandler(async (req, res) => {
     const { search, category } = req.query;
     const data = await require('../controllers/medicines/getMedicines')({ search, category });
-    return res.success({ data });
+    return res.success(data);
   })
 );
 
@@ -26,7 +26,7 @@ router.get(
   '/:id',
   asyncHandler(async (req, res) => {
     const data = await require('../controllers/medicines/getMedicineById')(req.params.id);
-    return res.success({ data });
+    return res.success(data);
   })
 );
 
@@ -38,7 +38,7 @@ router.patch(
       id: req.params.id,
       stock,
     });
-    return res.success({ data });
+    return res.success(data);
   })
 );
 
@@ -56,7 +56,7 @@ router.post(
       role: req.user.role,
       medicineData,
     });
-    return res.success({ data, message: 'Medicine added successfully' }, 201);
+    return res.success({ ...data, message: 'Medicine added successfully' }, 201);
   })
 );
 
@@ -74,7 +74,7 @@ router.put(
       id: req.params.id,
       updateData,
     });
-    return res.success({ data, message: 'Medicine updated successfully' });
+    return res.success({ ...data, message: 'Medicine updated successfully' });
   })
 );
 
@@ -86,7 +86,7 @@ router.delete(
       role: req.user.role,
       id: req.params.id,
     });
-    return res.success({ data, message: 'Medicine deleted successfully' });
+    return res.success({ ...data, message: 'Medicine deleted successfully' });
   })
 );
 

@@ -6,8 +6,8 @@ router.post(
   asyncHandler(async (req, res) => {
     const data = await require('../controllers/cron/runSubscriptionCron')();
     return res.success({
+      ...data,
       message: `Auto-created ${data.count} subscription orders.`,
-      data,
     });
   })
 );

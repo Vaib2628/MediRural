@@ -9,7 +9,7 @@ router.post(
   validate(authValidator.registerValidation),
   asyncHandler(async (req, res) => {
     const data = await require('../controllers/auth/register')(req.body);
-    return res.success({ data, message: 'Registration successful' }, 201);
+    return res.success({ ...data, message: 'Registration successful' }, 201);
   })
 );
 
@@ -27,7 +27,7 @@ router.post(
         path: '/',
       })
       .success({
-        data,
+        ...data,
         message: 'Login successful',
       });
   })
@@ -62,7 +62,7 @@ router.post(
         path: '/',
       })
       .success({
-        data,
+        ...data,
         message: 'Google authentication successful',
       });
   })
@@ -78,7 +78,7 @@ router.post(
       phone: req.body.phone,
     });
     return res.success({
-      data,
+      ...data,
       message: 'Profile completed successfully',
     });
   })
@@ -89,7 +89,7 @@ router.get(
   auth,
   asyncHandler(async (req, res) => {
     const data = await require('../controllers/auth/profile')(req.user.id);
-    return res.success({ data });
+    return res.success({ ...data });
   })
 );
 
