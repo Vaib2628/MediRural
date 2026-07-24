@@ -1,12 +1,15 @@
-const ExpressError = require('../utility/ExpressError');
+const { validationResult } = require('express-validator');
 
-const validate = (schema) => (req, res, next) => {
-    const { error } = schema.validate(req.body);
-    if (error) {
-        const msg = error.details.map(el => el.message).join(',');
-        return next(new ExpressError(400, msg));
+const validate = (validations) => {
+  return async (req, res, next) => {
+    for (const validation of validations) {
+      const result = await validation.run(req);
+      if (!result.isEmpty()) {
+        return res.status(400).json({ success: false, errors: result.array() });
+      }
     }
     next();
+  };
 };
 
-module.exports = validate; 
+module.exports = validate;

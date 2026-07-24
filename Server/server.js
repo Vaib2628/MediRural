@@ -2,179 +2,90 @@ const express = require('express');
 const mongoose = require('mongoose');
 const cors = require('cors');
 const dotenv = require('dotenv');
-const Medicine = require('./models/MedicineModel');
+const cookieParser = require('cookie-parser');
+
 const orderRoutes = require('./routes/orderRoutes');
 const userRoutes = require('./routes/userRoutes');
 const medicineRoutes = require('./routes/medicineRoutes');
-const cookieParser = require('cookie-parser');
-const auth = require('./middlewares/auth');
 const cronRoutes = require('./routes/cron');
-// Load environment variables
+
+const auth = require('./middlewares/auth');
+const responseHandler = require('./middlewares/responseHandler');
+const errorHandler = require('./middlewares/errorHandler');
+
+const Medicine = require('./models/MedicineModel');
+const asyncHandler = require('./utility/asyncHandler');
+
 dotenv.config();
 
-// Create Express app
 const app = express();
 
-// CORS configuration
-app.use(cors({
-    origin: true, // Allow all origins
-    credentials: true
-}));
-
-// Middleware
+app.use(cors({ origin: true, credentials: true }));
 app.use(express.json());
 app.use(express.urlencoded({ extended: true }));
 app.use(cookieParser());
+app.use(responseHandler);
 
+mongoose
+  .connect(process.env.MONGODB_URI || 'mongodb://127.0.0.1:27017/medirural')
+  .then(() => console.log('MongoDB connected:', mongoose.connection.name))
+  .catch((err) => {
+    console.error('MongoDB connection error:', err.message);
+    process.exit(1);
+  });
 
-
-// MongoDB Connection
-const MONGODB_URI = process.env.MONGODB_URI || 'mongodb://127.0.0.1:27017/medirural';
-console.log('Attempting to connect to MongoDB at:', MONGODB_URI);
-
-// Connect to MongoDB
-mongoose.connect(MONGODB_URI)
-    .then(() => {
-        console.log('Successfully connected to MongoDB.');
-        console.log('Database name:', mongoose.connection.name);
-        
-    })
-    .catch((error) => {
-        console.error('Error connecting to MongoDB:', error.message);
-        process.exit(1);
-    });
-
-
-//routes definations
+// Public routes
 app.use('/api/orders', orderRoutes);
 app.use('/api/users', userRoutes);
 app.use('/api/cron', cronRoutes);
-// Public route for getting all medicines
-app.get('/api/medicines/categories', async (req, res) => {
-    try {
-        const categories = await Medicine.distinct('category');
-        res.json({
-            success: true,
-            categories
-        });
-    } catch (error) {
-        res.json({success: false, message: error.message});
-    }
-});
-app.get('/api/medicines', async (req, res) => {
-    try {
-        const { search, category } = req.query;
-        let query = {};
-        
-        // If search term is provided, use regex search for partial matching
-        if (search && search.trim()) {
-            const searchRegex = new RegExp(search.trim(), 'i'); // 'i' for case-insensitive
-            query.$or = [
-                { name: searchRegex },
-                { category: searchRegex },
-                { manufacturer: searchRegex },
-                { description: searchRegex }
-            ];
-        }
-        
-        // If category filter is provided
-        if (category && category !== 'All') {
-            query.category = category;
-        }
-        
-        // Execute the query
-        const medicines = await Medicine.find(query).sort({ name: 1 });
-        
-        res.json({
-            success: true,
-            medicines
-        });
-    } catch (error) {
-        console.error('Error fetching medicines:', error);
-        res.json({success: false, message: error.message});
-    }
-});
-app.get('/api/medicines/:id', async (req, res)=>{
-    try {
-        const medicine = await Medicine.findById(req.params.id);    
-        res.json({
-            success: true,
-            medicine
-        });
-    } catch (error) {
-        res.json({success: false, message: error.message});
-    }
-})
 
-// Public PATCH route for updating medicine stock
-app.patch('/api/medicines/:id', async (req, res) => {
-    console.log('PATCH request received:', req.params.id, req.body);
-    try {
-        const { id } = req.params;
-        const { stock } = req.body;
+app.get('/api/medicines/categories', asyncHandler(async (req, res) => {
+  const categories = await Medicine.distinct('category');
+  res.success({ categories });
+}));
 
-        console.log('Updating medicine:', id, 'to stock:', stock);
+app.get('/api/medicines', asyncHandler(async (req, res) => {
+  const { search, category } = req.query;
+  const query = {};
 
-        if (typeof stock !== 'number' || stock < 0) {
-            console.log('Invalid stock value:', stock);
-            return res.status(400).json({ 
-                success: false, 
-                message: 'Stock must be a non-negative number' 
-            });
-        }
+  if (search?.trim()) {
+    const regex = new RegExp(search.trim(), 'i');
+    query.$or = [{ name: regex }, { category: regex }, { manufacturer: regex }, { description: regex }];
+  }
 
-        const updatedMedicine = await Medicine.findByIdAndUpdate(
-            id, 
-            { stock }, 
-            { new: true }
-        );
+  if (category && category !== 'All') query.category = category;
 
-        if (!updatedMedicine) {
-            console.log('Medicine not found:', id);
-            return res.status(404).json({ 
-                success: false, 
-                message: 'Medicine not found' 
-            });
-        }
+  const medicines = await Medicine.find(query).sort({ name: 1 });
+  res.success({ medicines });
+}));
 
-        console.log('Medicine updated successfully:', updatedMedicine.name, 'stock:', updatedMedicine.stock);
+app.get('/api/medicines/:id', asyncHandler(async (req, res) => {
+  const medicine = await Medicine.findById(req.params.id);
+  res.success({ medicine });
+}));
 
-        res.json({
-            success: true,
-            message: 'Medicine stock updated successfully',
-            medicine: updatedMedicine,
-        });
-    } catch (error) {
-        console.error('Error in PATCH route:', error);
-        res.status(500).json({
-            success: false,
-            message: error.message
-        });
-    }
-});
+app.patch('/api/medicines/:id', asyncHandler(async (req, res) => {
+  const { stock } = req.body;
 
-// Protected medicine routes (for admin operations)
+  if (typeof stock !== 'number' || stock < 0) {
+    return res.status(400).json({ success: false, message: 'Stock must be a non-negative number' });
+  }
+
+  const medicine = await Medicine.findByIdAndUpdate(req.params.id, { stock }, { new: true });
+
+  if (!medicine) {
+    return res.status(404).json({ success: false, message: 'Medicine not found' });
+  }
+
+  res.success({ medicine });
+}));
+
+// Protected medicine routes (admin operations)
 app.use('/api/medicines', auth, medicineRoutes);
 
+app.get('/', (req, res) => res.success({ message: 'MediRural API' }));
 
+app.use(errorHandler);
 
-// Home Route
-app.get('/', (req, res) => {
-    res.json({ message: 'Welcome to MediRural API' });
-});
-
-// Error handling middleware
-app.use((err, req, res, next) => {
-    console.error(err.stack);
-    res.status(500).json({
-        success: false,
-        message: 'Something went wrong!',
-        error: process.env.NODE_ENV === 'development' ? err.message : undefined
-    });
-});
-
-// Start server
 const PORT = process.env.PORT || 5000;
-app.listen(PORT, () => {
-    console.log(`Server is running on port ${PORT}`);
-});
+app.listen(PORT, () => console.log(`Server running on port ${PORT}`));
