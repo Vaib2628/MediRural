@@ -1,13 +1,12 @@
 import React, { useState } from 'react';
-import { useNavigate } from 'react-router-dom';
-import { useAuth } from '../context/AuthContext';
-import { Link } from 'react-router-dom';
+import { useNavigate, Link } from 'react-router-dom';
 import { signInWithPopup } from 'firebase/auth';
-import { auth, googleProvider } from '../config/firebase';
-import axios from 'axios';
+import { auth, googleProvider, isFirebaseConfigured, getFirebaseAuthErrorMessage } from '../config/firebase';
+import { useAuth } from '../context/AuthContext';
+import apiClient, { ENDPOINTS } from '../config/api';
 import MobileNumberModal from './MobileNumberModal';
 
-const Login = ({ onClose , isAdmin , isSupplier }) => {
+const Login = ({ onClose, isAdmin, isSupplier }) => {
   const [formData, setFormData] = useState({
     email: '',
     password: '',
@@ -17,9 +16,10 @@ const Login = ({ onClose , isAdmin , isSupplier }) => {
   const [showMobileModal, setShowMobileModal] = useState(false);
   const [googleUserData, setGoogleUserData] = useState(null);
   const [isGoogleLoading, setIsGoogleLoading] = useState(false);
+  
   const navigate = useNavigate();
-  const from = isAdmin ? '/admin' : isSupplier ? '/supplier' : '/' ;
-  const { login } = useAuth();
+  const from = isAdmin ? '/admin' : isSupplier ? '/supplier' : '/';
+  const { login, loginWithGoogle } = useAuth();
 
   const handleChange = (e) => {
     const { name, value } = e.target;
@@ -36,6 +36,7 @@ const Login = ({ onClose , isAdmin , isSupplier }) => {
 
     try {
       await login(formData.email, formData.password);
+      if (onClose) onClose();
       navigate(from);
     } catch (err) {
       console.error('Login error:', err);
@@ -47,16 +48,23 @@ const Login = ({ onClose , isAdmin , isSupplier }) => {
 
   const handleGoogleSignIn = async () => {
     setError('');
+
+    // Pre-check if Firebase environment variables are configured
+    if (!isFirebaseConfigured()) {
+      setError('Google Sign-In is not configured yet. Please set VITE_FIREBASE_* environment variables.');
+      return;
+    }
+
     setIsGoogleLoading(true);
 
     try {
       const result = await signInWithPopup(auth, googleProvider);
       const user = result.user;
       
-      // Get the ID token
+      // Get the ID token from Firebase
       const idToken = await user.getIdToken();
       
-      // Prepare user data for backend
+      // Prepare user data payload
       const userData = {
         googleId: user.uid,
         name: user.displayName,
@@ -64,8 +72,8 @@ const Login = ({ onClose , isAdmin , isSupplier }) => {
         profilePicture: user.photoURL
       };
 
-      // Send to backend
-      const response = await axios.post('https://medirural.onrender.com/api/users/google-auth', {
+      // Send token and user info to backend
+      const response = await apiClient.post(ENDPOINTS.GOOGLE_AUTH, {
         idToken,
         userData
       });
@@ -73,25 +81,27 @@ const Login = ({ onClose , isAdmin , isSupplier }) => {
       if (response.data.success) {
         const { user: backendUser, token } = response.data;
         
-        // Store the token immediately
-        localStorage.setItem('token', token);
-        
-        // Check if user has phone number
+        // If user doesn't have a registered mobile number, prompt with modal
         if (!backendUser.phone) {
-          // Show mobile number modal for new Google users
+          localStorage.setItem('token', token);
           setGoogleUserData(backendUser);
           setShowMobileModal(true);
         } else {
-          // User already has phone, complete login
-          await login(backendUser.email, null, true); // true indicates Google login
+          // Complete login state update
+          await loginWithGoogle(token, backendUser);
+          if (onClose) onClose();
           navigate(from);
         }
       } else {
-        throw new Error(response.data.message);
+        throw new Error(response.data.message || 'Google authentication failed on server');
       }
     } catch (err) {
       console.error('Google sign-in error:', err);
-      setError(err.response?.data?.message || err.message || 'Google sign-in failed');
+      if (err.code && err.code.startsWith('auth/')) {
+        setError(getFirebaseAuthErrorMessage(err));
+      } else {
+        setError(err.response?.data?.message || err.message || 'Google sign-in failed');
+      }
     } finally {
       setIsGoogleLoading(false);
     }
@@ -99,30 +109,26 @@ const Login = ({ onClose , isAdmin , isSupplier }) => {
 
   const handleCompleteProfile = async (phone) => {
     try {
-      const token = localStorage.getItem('token');
-      console.log('Token for complete profile:', token ? 'Present' : 'Missing');
-      
-      const response = await axios.post('https://medirural.onrender.com/api/users/complete-google-profile', {
-        phone
-      }, {
-        headers: {
-          'Authorization': `Bearer ${token}`
-        }
-      });
+      setIsGoogleLoading(true);
+      const response = await apiClient.post(ENDPOINTS.COMPLETE_GOOGLE_PROFILE, { phone });
 
       if (response.data.success) {
         setShowMobileModal(false);
-        await login(googleUserData.email, null, true);
+        const storedToken = localStorage.getItem('token');
+        await loginWithGoogle(storedToken);
+        if (onClose) onClose();
         navigate(from);
       } else {
-        throw new Error(response.data.message);
+        throw new Error(response.data.message || 'Failed to complete profile');
       }
     } catch (err) {
       console.error('Complete profile error:', err);
-      console.error('Error response:', err.response?.data);
       setError(err.response?.data?.message || err.message || 'Failed to complete profile');
+    } finally {
+      setIsGoogleLoading(false);
     }
   };
+
   return (
     <div className="w-full max-w-md mx-auto p-6 bg-white rounded-lg shadow-md">
       <h2 className="text-2xl font-bold text-center text-gray-800 mb-6">Login</h2>
@@ -220,6 +226,7 @@ const Login = ({ onClose , isAdmin , isSupplier }) => {
           </>
         )}
       </button>
+
       <div className="text-center text-sm text-gray-800 mt-4">
         <p>Don't have an account? <Link to="/register" className='text-blue-900 font-bold underline'>Sign up</Link></p>
       </div>
@@ -236,4 +243,4 @@ const Login = ({ onClose , isAdmin , isSupplier }) => {
   );
 };
 
-export default Login; 
+export default Login;

@@ -1,12 +1,12 @@
 import React, { createContext, useState, useContext, useEffect } from 'react';
-import axios from 'axios';
+import apiClient, { ENDPOINTS } from '../config/api';
 
 const AuthContext = createContext(null);
 
 export const AuthProvider = ({ children }) => {
   const [isSupplier, setIsSupplier] = useState(false);
   const [isAuthenticated, setIsAuthenticated] = useState(false);
-  const [isAdmin , setIsAdmin] = useState(false);
+  const [isAdmin, setIsAdmin] = useState(false);
   const [user, setUser] = useState(null);
   const [loading, setLoading] = useState(true);
   const [token, setToken] = useState(localStorage.getItem('token'));
@@ -16,109 +16,109 @@ export const AuthProvider = ({ children }) => {
     checkAuthStatus();
   }, []);
 
+  const setAuthUserState = (userData, authToken) => {
+    if (authToken) {
+      localStorage.setItem('token', authToken);
+      setToken(authToken);
+    }
+    setIsAuthenticated(true);
+    setUser(userData);
+    setIsAdmin(userData?.role === 'admin');
+    setIsSupplier(userData?.role === 'supplier');
+  };
+
+  const clearAuthState = () => {
+    localStorage.removeItem('token');
+    setToken(null);
+    setIsAuthenticated(false);
+    setUser(null);
+    setIsAdmin(false);
+    setIsSupplier(false);
+  };
+
   const checkAuthStatus = async () => {
     try {
-      const token = localStorage.getItem('token');
-      setToken(token);
-      if (!token) {
-        setIsAuthenticated(false);
-        setUser(null);
-        setIsAdmin(false);
-        setIsSupplier(false);
+      const storedToken = localStorage.getItem('token');
+      setToken(storedToken);
+      if (!storedToken) {
+        clearAuthState();
         return;
       }
       
-      const response = await axios.get('https://medirural.onrender.com/api/users/profile', {
-        headers: {
-          'Authorization': `Bearer ${token}`
-        }
-      });
+      const response = await apiClient.get(ENDPOINTS.PROFILE);
       
       if (response.data.success) {
-        const userData = response.data.user;
-        setIsAuthenticated(true);
-        setUser(userData);
-        setIsAdmin(userData.role === 'admin');
-        setIsSupplier(userData.role === 'supplier');
+        setAuthUserState(response.data.user, storedToken);
+      } else {
+        clearAuthState();
       }
     } catch (error) {
       console.error('Auth check error:', error.response?.status, error.response?.data);
-      // Clear invalid token
-      localStorage.removeItem('token');
-      setIsAuthenticated(false);
-      setUser(null);
-      setIsAdmin(false);
-      setIsSupplier(false);
+      clearAuthState();
     } finally {
       setLoading(false);
     }
   };
 
+  /**
+   * Authenticate with Google backend JWT token & user data.
+   */
+  const loginWithGoogle = async (authToken, initialUserData = null) => {
+    try {
+      localStorage.setItem('token', authToken);
+      setToken(authToken);
+      setIsAuthenticated(true);
+
+      if (initialUserData) {
+        setAuthUserState(initialUserData, authToken);
+      }
+
+      // Fetch fresh profile from backend
+      try {
+        const response = await apiClient.get(ENDPOINTS.PROFILE);
+        if (response.data.success) {
+          setAuthUserState(response.data.user, authToken);
+        }
+      } catch (profileError) {
+        console.error('Profile fetch failed after Google login:', profileError);
+      }
+
+      return { success: true };
+    } catch (error) {
+      console.error('loginWithGoogle error:', error);
+      throw error;
+    }
+  };
+
   const login = async (email, password, isGoogleLogin = false) => {
-    let response;
-    
     if (isGoogleLogin) {
-      // For Google login, we already have the token from the Google auth process
-      // Just update the local state
-      const token = localStorage.getItem('token');
-      if (token) {
-        setToken(token);
-        setIsAuthenticated(true);
-        
-        // Fetch user profile
-        try {
-          const profileResponse = await axios.get('https://medirural.onrender.com/api/users/profile', {
-            headers: {
-              'Authorization': `Bearer ${token}`
-            }
-          });
-          
-          if (profileResponse.data.success) {
-            const userData = profileResponse.data.user;
-            setUser(userData);
-            setIsAdmin(userData.role === 'admin');
-            setIsSupplier(userData.role === 'supplier');
-          }
-        } catch (profileError) {
-          console.error('Profile fetch failed after Google login:', profileError);
-        }
-        
-        return { success: true };
+      const storedToken = localStorage.getItem('token');
+      if (storedToken) {
+        return await loginWithGoogle(storedToken);
       }
-    } else {
-      // Regular email/password login
-      response = await axios.post('https://medirural.onrender.com/api/users/login', 
-        { email, password }
-      );
+      throw new Error('Google token not found.');
+    }
+
+    // Regular email/password login
+    const response = await apiClient.post(ENDPOINTS.LOGIN, { email, password });
+    
+    if (response.data.success) {
+      const authToken = response.data.token;
+      localStorage.setItem('token', authToken);
+      setToken(authToken);
+      setIsAuthenticated(true);
       
-      if (response.data.success) {
-        // Store token in localStorage
-        localStorage.setItem('token', response.data.token);
-        setToken(response.data.token);
-        
-        setIsAuthenticated(true);
-        
-        // Manually fetch profile data using token
-        try {
-          const profileResponse = await axios.get('https://medirural.onrender.com/api/users/profile', {
-            headers: {
-              'Authorization': `Bearer ${response.data.token}`
-            }
-          });
-          
-          if (profileResponse.data.success) {
-            const userData = profileResponse.data.user;
-            setUser(userData);
-            setIsAdmin(userData.role === 'admin');
-            setIsSupplier(userData.role === 'supplier');
-          }
-        } catch (profileError) {
-          console.error('Profile fetch failed after login:', profileError.response?.status, profileError.response?.data);
-          // Don't throw error here, login was successful
+      // Fetch profile data
+      try {
+        const profileResponse = await apiClient.get(ENDPOINTS.PROFILE);
+        if (profileResponse.data.success) {
+          setAuthUserState(profileResponse.data.user, authToken);
         }
-        
-        return response.data;
+      } catch (profileError) {
+        console.error('Profile fetch failed after login:', profileError.response?.status, profileError.response?.data);
       }
+      
+      return response.data;
     }
     
     throw new Error(response?.data?.message || 'Login failed');
@@ -126,34 +126,14 @@ export const AuthProvider = ({ children }) => {
 
   const logout = async () => {
     try {
-      // Clear token from localStorage
-      localStorage.removeItem('token');
-      setToken(null);
-      
-      // Try to logout from server (optional)
-      const token = localStorage.getItem('token');
-      if (token) {
-        await axios.get('https://medirural.onrender.com/api/users/logout', {
-          headers: {
-            'Authorization': `Bearer ${token}`
-          }
-        });
+      const storedToken = localStorage.getItem('token');
+      if (storedToken) {
+        await apiClient.get(ENDPOINTS.LOGOUT).catch(() => {});
       }
-      
-      setIsAuthenticated(false);
-      setUser(null);
-      setIsAdmin(false);
-      setIsSupplier(false);
     } catch (error) {
       console.error('Logout error:', error);
-      // Even if logout fails, reset local state
-      localStorage.removeItem('token');
-      setToken(null);
-      setIsAuthenticated(false);
-      setUser(null);
-      setIsAdmin(false);
-      setIsSupplier(false);
-      throw error;
+    } finally {
+      clearAuthState();
     }
   };
 
@@ -164,6 +144,7 @@ export const AuthProvider = ({ children }) => {
     user,
     loading,
     login,
+    loginWithGoogle,
     logout,
     checkAuthStatus,
     token
@@ -182,4 +163,4 @@ export const useAuth = () => {
     throw new Error('useAuth must be used within an AuthProvider');
   }
   return context;
-}; 
+};
